@@ -71,7 +71,7 @@ let focusIndex = -1;
 let maxStreak = getStoredInteger("streak", 0, 0, Number.MAX_SAFE_INTEGER);
 let currentStreak = 0;
 let livesLeft = 5;
-let newEndlessSong = false;
+let endlessFinished = false;
 let endlessSong = null;
 let mode = 0; //0 = normal mode, 1 = endless, more to come?
 let ost = localStorage.getItem("ost") === "true";
@@ -95,6 +95,7 @@ if (dayOverride) {
 
 const dateString = currentDate.toLocaleDateString();
 const dateKey = `${currentDate.getFullYear()}-${String(currentDate.getMonth() + 1).padStart(2, "0")}-${String(currentDate.getDate()).padStart(2, "0")}`;
+const useLineHints = dateKey >= "2027-01-01";
 const today = new Date();
 today.setHours(0, 0, 0, 0);
 
@@ -132,6 +133,162 @@ function getDayOffset(date, startDate) {
     const dateUtc = Date.UTC(date.getFullYear(), date.getMonth(), date.getDate());
     const startUtc = Date.UTC(startDate.getFullYear(), startDate.getMonth(), startDate.getDate());
     return Math.round((dateUtc - startUtc) / 86400000);
+}
+
+function getDailySongIndex(dayOffset, songCount) {
+    const cycle = Math.floor(dayOffset / songCount);
+    const positionInCycle = ((dayOffset % songCount) + songCount) % songCount;
+    const orderOffset = ((cycle % songCount) + songCount) % songCount;
+
+    return (positionInCycle + orderOffset) % songCount;
+}
+
+const specialSongs = {
+    "10-31": "Phantomcat of Meowloween",
+    "4-1": "TOTO Washlet",
+    "6-17": "Ga1ahad and Scientific Witchery",
+    "9-8": "Nine Point Eight",
+    "2-7": "Children of the City",
+    "7-27": "Peach Pit and Cyanide",
+    "2-14": "From a Place of Love",
+    "12-21": "Mirror Mirror",
+    "12-25": "Between Two Worlds",
+    "1-1": "Flowerworks"
+};
+
+const specialLyrics = {
+    "1-1": "Year N"
+};
+
+function getMonthDay(startDate, offset) {
+    const date = new Date(startDate);
+    date.setDate(date.getDate() + offset);
+
+    return (date.getMonth() + 1) + "-" + date.getDate();
+}
+
+function getSpecialSong(offset) {
+    const key = getMonthDay(startingDate, offset);
+
+    if (offset < getDayOffset(newSpecialsStart, startingDate) && (key === "12-25" || key === "1-1")) {
+        return;
+    }
+
+    const title = specialSongs[key];
+    if (title) {
+        return allSongs.find(song => song.name === title);
+    }
+}
+
+function getSpecialLyric(offset) {
+    const title = specialLyrics[getMonthDay(startingLyricDate, offset)];
+
+    if (title) {
+        return lyricEntries.find(entry => entry.fileName === title || entry.song.name === title);
+    }
+}
+
+function shuffleSongs(songs, seed) {
+    for (let i = songs.length - 1; i > 0; i--) {
+        seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+        const j = Math.floor(seed / 4294967296 * (i + 1));
+        [songs[i], songs[j]] = [songs[j], songs[i]];
+    }
+}
+
+const newSpecialsStart = new Date(2027, 0, 2);
+//forgot to implment until this day dedge
+const frozenDays = 144;
+const originalCount = 140;
+const frozenLyrics = getDayOffset(newSpecialsStart, startingLyricDate);
+
+function getNormalSong(dayOffset) {
+    if (dayOffset < frozenDays) {
+        return getSpecialSong(dayOffset) ?? normalList[dayOffset % originalCount];
+    }
+
+    return getScheduledEntry(dayOffset, frozenDays, getNormalCycle, getSpecialSong, true);
+}
+
+function getNormalCycle(cycle) {
+    // day 141-144 already used the first four songs
+    if (cycle === 0) {
+        return normalList.slice(frozenDays - originalCount);
+    }
+
+    return normalList;
+}
+
+function getDailyLyric(dayOffset) {
+    if (dayOffset < frozenLyrics || Object.keys(specialLyrics).length === 0) {
+        const index = getDailySongIndex(dayOffset, lyricEntries.length);
+        return lyricEntries[index];
+    }
+
+    return getScheduledEntry(dayOffset, frozenLyrics, getLyricCycle, getSpecialLyric, false);
+}
+
+function getLyricCycle(cycle) {
+    const order = [];
+    const start = cycle * lyricEntries.length;
+
+    for (let i = 0; i < lyricEntries.length; i++) {
+        const index = getDailySongIndex(start + i, lyricEntries.length);
+        order.push(lyricEntries[index]);
+    }
+
+    if (cycle === 0) {
+        return order.slice(frozenLyrics);
+    }
+
+    return order;
+}
+
+function getScheduledEntry(dayOffset, start, getCycle, getSpecial, shuffle) {
+    let cycle = 0;
+
+    while (dayOffset >= start) {
+        const available = new Set(getCycle(cycle));
+        const reserved = new Map();
+        let end = start + available.size;
+
+        for (let offset = start; offset < end; offset++) {
+            const special = getSpecial(offset);
+            if (!special) {
+                continue;
+            }
+
+            // extra day
+            if (!available.delete(special)) {
+                end++;
+            }
+            reserved.set(offset, special);
+        }
+
+        if (dayOffset < end) {
+            if (reserved.has(dayOffset)) {
+                return reserved.get(dayOffset);
+            }
+
+            const order = [...available];
+            if (shuffle) {
+                shuffleSongs(order, start);
+                order.reverse();
+            }
+
+            let index = dayOffset - start;
+            for (const offset of reserved.keys()) {
+                if (offset < dayOffset) {
+                    index--;
+                }
+            }
+
+            return order[index];
+        }
+
+        start = end;
+        cycle++;
+    }
 }
 
 let daysPassed = getDayOffset(currentDate, startingDate);
@@ -245,6 +402,7 @@ let endTime = 5;
 let songLength = 0;
 
 let songList = [];
+let normalChoices = [];
 let normalList = [];
 let ostList = [];
 let nicheList = [];
@@ -302,52 +460,22 @@ Promise.all([
         };
     });
 
-    const dailyIndex = ((daysPassedLyric % lyricEntries.length) + lyricEntries.length) % lyricEntries.length;
-    dailyLyricEntry = lyricEntries[dailyIndex];
+    dailyLyricEntry = getDailyLyric(daysPassedLyric);
     currentSong = dailyLyricEntry.song;
 
     ostToggle.checked = ost;
-    if (ost) {
-        addList(ostList);
-    }
-
-    const monthDay = (currentDate.getMonth() + 1) + "-" + currentDate.getDate();
-
     everythingToggle.checked = everything;
-    if (everything || monthDay == "4-1") {
-        addList(nicheList);
-    }
+    buildEndlessPool();
 
-    songList = [...normalList];
-
-    // pick today's song using only normal
-    const songIndex = daysPassed % normalList.length;
-    songToday = normalList[songIndex];
-
-    if (monthDay == "10-31") {
-        songToday = normalList.find(song => song.name === "Phantomcat of Meowloween");
-    } else if (monthDay == "4-1") {
-        songToday = nicheList.find(song => song.name === "TOTO Washlet");
-    } else if (monthDay == "6-17") {
-        songToday = normalList.find(song => song.name === "Ga1ahad and Scientific Witchery");
-    } else if (monthDay == "9-8") {
-        songToday = normalList.find(song => song.name === "Nine Point Eight");
-    } else if (monthDay == "2-7") {
-        songToday = normalList.find(song => song.name === "Children of the City");
-    } else if (monthDay == "7-27") {
-        songToday = normalList.find(song => song.name === "Peach Pit and Cyanide");
-    } else if (monthDay == "2-14") {
-        songToday = normalList.find(song => song.name === "From a Place of Love");
-    } else if (monthDay == "12-21") {
-        songToday = normalList.find(song => song.name === "Mirror Mirror");
-    }
-
+    songToday = getNormalSong(daysPassed);
     currentSong = songToday;
 
-    // sort dropdown
-    songList = [...songList].sort((a, b) =>
-        a.name.localeCompare(b.name)
-    );
+    normalChoices = [...normalList];
+    if (songToday && !normalChoices.includes(songToday)) {
+        normalChoices.push(songToday);
+    }
+
+    normalChoices.sort((a, b) => a.name.localeCompare(b.name));
 
     return fetchSongList(`lyrics/${encodeURIComponent(dailyLyricEntry.fileName)}.txt`);
 
@@ -356,9 +484,8 @@ Promise.all([
     const sections = getLyricSections(lyricText, dailyLyricEntry.song.name);
 
     dailyLyricSections = sections;
-    dailyLyricStartIndex = daysPassedLyric % Math.max(1, sections.length - 2);
+    dailyLyricStartIndex = useLineHints ? 0 : daysPassedLyric % Math.max(1, sections.length - 2);
     displaySongs(getGuessableSongs());
-    loadGameState();
     loadNormal();
     lyricButton.disabled = false;
 
@@ -376,26 +503,33 @@ Promise.all([
     playButton.disabled = true;
 });
 
-ostToggle.addEventListener('change', () => {
-    console.log("OST toggle:", ostToggle.checked);
-    localStorage.setItem("ost", ostToggle.checked);
+function buildEndlessPool() {
+    songList = [...normalList];
 
-    if (ostToggle.checked == true){
-        addList(ostList);
-    } else {
-        removeList(ostList);
+    if (ostToggle.checked) {
+        songList.push(...ostList);
     }
+
+    if (everythingToggle.checked) {
+        songList.push(...nicheList);
+    }
+
+    songList.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+function updateEndlessSettings() {
+    buildEndlessPool();
+    restartEndless();
+}
+
+ostToggle.addEventListener("change", () => {
+    localStorage.setItem("ost", ostToggle.checked);
+    updateEndlessSettings();
 });
 
-everythingToggle.addEventListener('change', () => {
-    console.log("Everything toggle:", everythingToggle.checked);
+everythingToggle.addEventListener("change", () => {
     localStorage.setItem("everything", everythingToggle.checked);
-
-    if (everythingToggle.checked == true){
-        addList(nicheList);
-    } else {
-        removeList(nicheList);
-    }
+    updateEndlessSettings();
 });
 
 audioPlayer.addEventListener('loadedmetadata', () => {
@@ -493,14 +627,43 @@ progressBar.addEventListener('change', () => {
 });
 
 
-//creates 5 boxes for the guess tracker
-for (let i = 0; i < 5; i++) {
-    const box = document.createElement("div");
+let selectedClip = 0;
+const boxes = [];
+
+for (let i = 0; i < DAILY_CLIP_LENGTHS.length; i++) {
+    const box = document.createElement("button");
+    box.type = "button";
     box.className = "guessBox";
+    box.textContent = DAILY_CLIP_LENGTHS[i] + "s";
+    box.disabled = true;
+
+    box.addEventListener("click", () => {
+        if (i !== selectedClip) {
+            selectClip(i);
+        }
+    });
+
     guessTracker.appendChild(box);
+    boxes.push(box);
 }
 
-const boxes = document.querySelectorAll('.guessBox');
+function updateClipButtons() {
+    boxes.forEach((box, i) => {
+        box.disabled = !correctToggle && i > guessCount;
+        box.setAttribute("aria-pressed", String(i === selectedClip));
+    });
+}
+
+function selectClip(index = Math.min(guessCount, boxes.length - 1)) {
+    if (mode !== 0 || (!correctToggle && index > guessCount)) {
+        return;
+    }
+
+    selectedClip = index;
+    updateClipButtons();
+    progressBar.value = 0;
+    loadSong(currentSong);
+}
 
 const lyricDisplay = document.createElement("div");
 lyricDisplay.className = "lyricDisplay";
@@ -547,10 +710,7 @@ liveButtons.forEach(button => {
         button.classList.toggle("active");
         startingLives = Number(button.innerText);
         localStorage.setItem("startingLives", startingLives);
-        if (mode == 1) {
-            loadEndless();
-            restartEndless();
-        }
+        restartEndless();
     });
 });
 
@@ -579,7 +739,9 @@ inputBox.onblur = () => {
 
 inputBox.addEventListener('keydown', (event) => {
     
-    if (correctToggle && mode == 0 || guessCount == 5 && mode == 0 || livesLeft == 0 && mode == 1 || mode == 2 && lyricCompleted) {
+    if (mode === 0 && (correctToggle || guessCount === 5) ||
+        mode === 1 && (livesLeft === 0 || endlessFinished) ||
+        mode === 2 && lyricCompleted) {
         return; // if the correct song is already guessed, stop taking more guesses
     }
 
@@ -601,8 +763,9 @@ inputBox.addEventListener('keydown', (event) => {
         } else if (mode == 1) {
 
             currentStreak++;
-            if (currentStreak>maxStreak) {
+            if (currentStreak > maxStreak) {
                 maxStreak = currentStreak;
+                localStorage.setItem("streak", maxStreak);
             }
 
             const right = document.createElement("div");
@@ -628,7 +791,6 @@ inputBox.addEventListener('keydown', (event) => {
             saveLyricState();
             localStorage.setItem("lyricCompletedDate", dateString);
             inputBox.disabled = true;
-            printResults();
 
         }
         
@@ -662,7 +824,7 @@ inputBox.addEventListener('keydown', (event) => {
             }
 
             guessCount++;
-            loadSong(currentSong);
+            selectClip();
 
         } else if (mode == 1) {
 
@@ -692,6 +854,7 @@ inputBox.addEventListener('keydown', (event) => {
             endlessList.prepend(wrong);
 
             if(livesLeft == 0) {
+                inputBox.disabled = true;
                 printResults();
                 restartButton.style.display = "flex";
                 resultsButton.style.display = "flex";
@@ -723,6 +886,10 @@ inputBox.addEventListener('keydown', (event) => {
 
     //lets the user navigate the dropdown with arrow keys
     const songItems = document.querySelectorAll('.song');
+    if (!songItems.length || focusIndex >= songItems.length) {
+        focusIndex = -1;
+        return;
+    }
 
     if ((event.key === "ArrowDown" || event.key === "ArrowUp") && focusIndex < 0) {
         focusIndex = 0;
@@ -735,8 +902,8 @@ inputBox.addEventListener('keydown', (event) => {
     } else if (event.key === "Enter" && focusIndex >= 0) {
         songItems[focusIndex].classList.remove('focused');
         if (focusIndex >= 0 && focusIndex < songItems.length) {
-                inputBox.value = songItems[focusIndex].textContent;
-                focusIndex = -1;
+            inputBox.value = songItems[focusIndex].textContent;
+            focusIndex = -1;
         }
     }
 
@@ -816,7 +983,7 @@ function reloadSong(){
 }
 
 function displaySongs(songList) {
-    //clear whatever was there before
+    focusIndex = -1;
     songContainer.innerHTML = ""; 
 
     songList.forEach(song => {
@@ -906,7 +1073,7 @@ function getClipLength() {
     }
 
     if (mode == 0) {
-        return DAILY_CLIP_LENGTHS[Math.min(guessCount, DAILY_CLIP_LENGTHS.length - 1)];
+        return DAILY_CLIP_LENGTHS[selectedClip];
     }
 
     if (currentStreak <= 5) {
@@ -933,7 +1100,6 @@ function saveGameState(){
     localStorage.setItem("correctToggle", correctToggle);
     localStorage.setItem("date", dateString);
     localStorage.setItem("normalWrongGuesses", JSON.stringify(normalWrongGuesses));
-    localStorage.setItem("streak", maxStreak)
 }
 
 function loadGameState() {
@@ -973,6 +1139,7 @@ function renderNormalProgress() {
     }
 
     if (correctToggle && guessCount < boxes.length) {
+        updateClipButtons();
         boxes[guessCount].style.backgroundColor = "#68c168";
         inputBox.disabled = true;
         printResults();
@@ -1036,8 +1203,7 @@ function printResults() {
 
         restartButton.style.display = "flex";
 
-        if (previousIndexs.length >= songList.length) {
-            let livesUsed = startingLives - livesLeft;
+        if (endlessFinished) {
             shareMessage.innerHTML =  `I beat endless mode! I got ${currentStreak}/${songList.length} songs correct!<br>`;
             return;
         }
@@ -1057,7 +1223,7 @@ function printResults() {
         items.forEach(item => {
 
             if (item.classList.contains("right")) {
-                shareMessage.innerHTML += `<br>✅ ${item.textContent}`;
+                //shareMessage.innerHTML += `<br>✅ ${item.textContent}`;
             }
             else if (item.classList.contains("wrong")) {
                 const guess = item.children[0].textContent;
@@ -1138,7 +1304,6 @@ function loadEndless(){
     displaySongs(getGuessableSongs());
     shareButton.textContent = "Share";
     lyricGuessList.style.display = "none";
-    inputBox.disabled = false;
     playButton.style.display = "block";
     volumeBar.style.display = "block";
     volumeIcon.style.display = "block";
@@ -1170,7 +1335,8 @@ function loadEndless(){
 
     endlessList.style.display = "block"
 
-    if (livesLeft !== 0) {
+    inputBox.disabled = endlessFinished || livesLeft === 0;
+    if (!inputBox.disabled) {
         restartButton.style.display = "none";
         resultsButton.style.display = "none";
     } else {
@@ -1187,7 +1353,11 @@ function loadEndless(){
     information1.textContent = "Get as many Mili Songs as you can!";
     information2.innerHTML = "  You can listen to the song by pressing the play button. <br><br>Your guess has to be an existing song.  <br><br>As you get more score, the length of the song snippit will decrease.<br><br>Click the gear icon in the top left for customization settings.<br>";
 
-    loadRandomSong();
+    if (endlessSong) {
+        loadSong(endlessSong);
+    } else {
+        loadRandomSong();
+    }
 }
 
 function loadNormal() {
@@ -1230,7 +1400,7 @@ function loadNormal() {
 
     dayCounter.textContent = "Day " + (daysPassed + 1) + " - " + dateString;
     scoreCounter.textContent = '';
-    loadSong(songToday);
+    currentSong = songToday;
 
     helpButton.style.backgroundColor = "lightblue";
     configButton.style.backgroundColor = "lightblue";
@@ -1240,6 +1410,7 @@ function loadNormal() {
     information2.innerHTML = "You can listen to the song by pressing the play button. <br><br>Your guess has to be an existing song.  <br><br>AWAAWA songs, and some songs related to Mili may also be included. <br><br>Instrumental songs (Ender Lillies & Ender Magnolia soundtracks) are mostly excluded";
 
     loadGameState();
+    selectClip();
 }
 
 function loadLyric(){
@@ -1408,6 +1579,17 @@ function getLyricSections(lyricText, songTitle) {
     const escapedTitle = songTitle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     const maskedLyrics = lyricText.replace(new RegExp(escapedTitle, "gi"), "_______");
 
+    if (useLineHints) {
+        const lines = maskedLyrics.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+        const start = daysPassedLyric % Math.max(1, lines.length - 5);
+        const excerpt = lines.slice(start, start + 6);
+        return [
+            excerpt[0],
+            excerpt.slice(1, 3).join("\n"),
+            excerpt.slice(3, 6).join("\n")
+        ].filter(Boolean);
+    }
+
     return maskedLyrics.trim().split(/\r?\n\s*\r?\n/).flatMap(section => {
         const lines = section.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
         const chunks = [];
@@ -1426,7 +1608,7 @@ function getGuessableSongs() {
             .sort((a, b) => a.name.localeCompare(b.name));
     }
 
-    return songList;
+    return mode === 0 ? normalChoices : songList;
 }
 
 function loadRandomSong(){
@@ -1438,6 +1620,8 @@ function loadRandomSong(){
     previousIndexs = previousIndexs.filter(index => index < songList.length);
 
     if (previousIndexs.length >= songList.length) {
+        endlessFinished = true;
+        inputBox.disabled = true;
         audioPlayer.pause();
         playButton.innerHTML = "&#9654;";
         printResults();
@@ -1456,8 +1640,6 @@ function loadRandomSong(){
     endlessSong = songList[randomIndex];
     endlessNonce = generateEndlessNonce();
 
-    newEndlessSong = true;
-
     previousIndexs.push(randomIndex);
     //console.log(Number(randomIndex));
     loadSong(songList[randomIndex]);
@@ -1465,7 +1647,7 @@ function loadRandomSong(){
 
 function buildClipUrl(song) {
     if (mode == 0) {
-        return `${AUDIO_API}/clip?s=${encodeURIComponent(song.id)}&m=d&g=${Math.min(guessCount, 4)}`;
+        return `${AUDIO_API}/clip?s=${encodeURIComponent(song.id)}&m=d&g=${selectedClip}`;
     }
     if (mode == 2) {
         return `${AUDIO_API}/clip?s=${encodeURIComponent(song.id)}&m=d&g=4`;
@@ -1492,41 +1674,16 @@ function restartEndless() {
     currentStreak = 0;
     livesLeft = startingLives;
     endlessSong = null;
+    endlessFinished = false;
     previousIndexs = [];
-    endlessNonce = generateEndlessNonce();
-
-    scoreCounter.textContent = "Current Streak: " + currentStreak;
-    inputBox.value = "";
-
-    resultContainer.classList.remove("active");
-
-    resultsButton.style.display = "none";
-    restartButton.style.display = "none";
-
-    let counter = 0;
 
     lives.forEach(life => {
-        counter++
-        if (counter <= startingLives){
-            life.style.opacity = 1;
-        }
+        life.style.opacity = 1;
     });
 
-    loadRandomSong();
-}
-
-function addList(songArray){
-    songList.push(...songArray)
-    //console.log(songList.length); 
-    if (mode == 1){
-        restartEndless();
-    }
-}
-
-function removeList(songArray){
-    songList = songList.filter(song => !songArray.some(extra => extra.name === song.name));
-    if (mode == 1){
-        restartEndless();
+    if (mode === 1) {
+        resultContainer.classList.remove("active");
+        loadEndless();
     }
 }
 
@@ -1570,7 +1727,7 @@ audioPlayer.addEventListener('waiting', () => {
 });
 
 function skip(){
-    if (mode == 1 && previousIndexs.length < songList.length) {
+    if (mode === 1 && livesLeft > 0 && !endlessFinished && previousIndexs.length < songList.length) {
         const skip = document.createElement("div");
 
         skip.className = "endlessGuess skipped";
@@ -1651,13 +1808,9 @@ function load(name) {
 Make it so mobile does not have a blank pause before playing
 make the help popup show up on the users first visit ever
 confetti!
-organize code + comments
 Links on bottom of the page linking to github repo & mili's socials
 swapping off the base audio element bar
-Top buttons seem hard to press on mobile?
-Make the endless mode copy message shorten after a certain amount of songs.
 I Am a Fluff is quiet. 
-give them the full song after getting the song in the normal mode.
 
 ******Large tasks:
 

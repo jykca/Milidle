@@ -110,10 +110,6 @@
         cursor: pointer;
       }
 
-      .helpButton:hover {
-        background-color: rgb(140, 177, 190) !important;
-      }
-
       .interactiveBox {
         border: 2px solid #000000;
         border-radius: 8px;
@@ -288,10 +284,6 @@
         z-index: 67;
       }
 
-      .playButton:hover {
-        background-color: #2c7f9a;
-      }
-
       .helpContainer {
         width: 400px;
         height: 500px;
@@ -390,17 +382,43 @@
       }
 
       .guessBox {
-        width: 35px;
-        height: 35px;
-        border: 2px solid #000000;
-        border-radius: 10px;
-        margin: 5px 8px 5px 5px;
-        background-color: #f0f0f0;
-        opacity: 1;
-        color: black;
-        font-size: 20px;
+        box-sizing: border-box;
+        width: 42px;
+        height: 42px;
+        margin: 4px 5px;
+        padding: 0;
+        border: 2px solid #16272a;
+        border-radius: 9px;
+        background-color: #aeeaff;
+        color: #10191b;
+        font: 16px Arial, sans-serif;
+        cursor: pointer;
+        -webkit-tap-highlight-color: transparent;
       }
 
+      .guessBox:disabled {
+        background-color: #afc1c3;
+        border-color: #53696c;
+        color: #3b5054;
+        cursor: default;
+      }
+
+      .guessBox[aria-pressed="true"] {
+        border-width: 3px;
+        border-color: #2c7f9a;
+      }
+
+      @media (hover: hover) and (pointer: fine) {
+        .guessBox:enabled:hover {
+          filter: brightness(1.1);
+        }
+      }
+
+      .guessBox:focus-visible {
+        outline: 2px solid #153c90;
+        outline-offset: 2px;
+      }
+      
       .progressBar {
         width: 300px;
         margin: 20px auto;
@@ -465,10 +483,6 @@
         cursor: pointer;
       }
 
-      .shareButton:hover {
-        background-color: #2c7f9a;
-      }
-
       .resultsButton {
         display: flex;
         justify-content: center;
@@ -484,10 +498,6 @@
         color: white;
         cursor: pointer;
         display: none;
-      }
-
-      .resultsButton:hover {
-        background-color: #2c7f9a;
       }
 
       .resultsBar {
@@ -560,14 +570,6 @@
         transition: all 0.3s ease;
       }
 
-      .endlessButton:hover{
-        background-color: #2a5953 !important;
-      }
-
-      .endlessButton.normal:hover{
-        background-color: rgb(113, 156, 167) !important;
-      }
-
       .lyricButton {
         display: flex;
         justify-content: center;
@@ -589,14 +591,6 @@
         background-color: lightblue;
         color: #2a5953;
         transition: all 0.3s ease;
-      }
-
-      .lyricButton:hover{
-        background-color: #2a5953 !important;
-      }
-
-      .lyricButton.normal:hover{
-        background-color: rgb(113, 156, 167) !important;
       }
 
       .endlessGuess {
@@ -650,10 +644,6 @@
         font-size: 15px;
         font-weight: bold;
         cursor: pointer;
-      }
-
-      .configButton:hover {
-        background-color: rgb(140, 177, 190);
       }
 
       .configContainer {
@@ -792,10 +782,6 @@
         transition: all 0.3s ease;
       }
 
-      .reloadAudioButton:hover{
-        background-color: #2a5953 !important;
-      }
-
       .buttonRow{
         display: flex;
         gap: 15px;
@@ -826,11 +812,47 @@
         transition: all 0.3s ease;
       }
 
-      .skipButton:hover {
-        background-color: #541212;
-      }
-      
+      @media (hover: hover) and (pointer: fine) {
+        .helpButton:hover {
+          background-color: rgb(140, 177, 190) !important;
+        }
 
+        .playButton:hover,
+        .shareButton:hover,
+        .resultsButton:hover {
+          background-color: #2c7f9a;
+        }
+
+        .endlessButton:hover,
+        .lyricButton:hover,
+        .reloadAudioButton:hover {
+          background-color: #2a5953 !important;
+        }
+
+        .endlessButton.normal:hover,
+        .lyricButton.normal:hover {
+          background-color: rgb(113, 156, 167) !important;
+        }
+
+        .configButton:hover {
+          background-color: rgb(140, 177, 190);
+        }
+
+        .skipButton:hover {
+          background-color: #541212;
+        }
+      }
+
+      @media (hover: none), (pointer: coarse) {
+        button:not(.guessBox) {
+          -webkit-tap-highlight-color: transparent;
+        }
+
+        button:not(.guessBox):enabled:active {
+          filter: brightness(0.85);
+          transition: none;
+        }
+      }
 
     </style>
 
